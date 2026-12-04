@@ -66,9 +66,10 @@ in the docstring of [`epirime/optimizer.py`](epirime/optimizer.py).
   followed by RIME with S1 only.
 * **One parameter, low overhead:** on the benchmark functions (D ≤ 50), a run takes 1.3 to 1.5 times the CPU time of
   RIME, about the same as the DE algorithms.
-* **Gene selection on nine head and neck cancer cohorts** with patient-level data splits: second-best Friedman rank
-  on the test error of held-out patients among nine algorithms, keeping 15% to 20% of the 2000 genes with a test
-  error close to that of the full gene set.
+* **Gene selection on nine head and neck cancer cohorts** with patient-level data splits and candidate probes filtered
+  on the training samples only: best Friedman rank on the test error of held-out patients among nine algorithms (not
+  significantly different from RBNRO-DE and AIEEFO), keeping 15% to 20% of the 2000 candidate probes with a test
+  error close to that of the full candidate set.
 
 ## Installation
 
@@ -113,7 +114,7 @@ convergence record `curve_fes` / `curve_fit` (best objective value after each ba
 
 Each generation performs two eigen-decompositions of D x D covariance matrices, so the cost per generation grows as
 O(D^3). For D up to a few hundred this is negligible compared with most objective functions; for D = 2000 (gene
-selection), a run of 20,000 evaluations takes about 13 minutes on one CPU core.
+selection), a run of 20,000 evaluations takes about 13 minutes and about 400 MB of memory on one CPU core.
 
 ### Benchmark functions
 
@@ -164,32 +165,35 @@ functions are in the supplementary material of the paper.</sub></p>
 
 ### Gene selection in head and neck cancer
 
-Wrapper gene selection on nine public expression datasets (2000 genes each), compared with eight metaheuristics
-proposed for cancer gene selection from 2024 to 2026. Friedman mean rank over the nine datasets (position in
-parentheses) and mean balanced error over the nine datasets.
+Wrapper gene selection on nine public expression datasets, compared with eight metaheuristics proposed for cancer
+gene selection from 2024 to 2026. In every run, the candidates are the 2000 probes with the largest variance over the
+training samples of the run's split. Friedman mean rank over the nine datasets (position in parentheses) and mean
+balanced error over the nine datasets.
 
-| Algorithm   | Test error rank | Number of genes rank | Training balanced error | Test balanced error |
-|-------------|-----------------|----------------------|-------------------------|---------------------|
-| HRO-GWO     | 4.44 (4)        | 6.00 (6)             | 0.004                   | 0.068               |
-| RBNRO-DE    | **1.67 (1)**    | 9.00 (9)             | 0.019                   | 0.038               |
-| GOG-MBSHO   | 7.33 (8)        | 3.44 (4)             | 0.003                   | 0.098               |
-| iBABC-CGO   | 7.61 (9)        | 2.50 (3)             | 0.003                   | 0.100               |
-| BHOA-CM     | 6.22 (5)        | **1.83 (1)**         | 0.002                   | 0.094               |
-| BPRGO       | 6.94 (7)        | 2.44 (2)             | 0.002                   | 0.098               |
-| AIEEFO      | 2.67 (3)        | 7.00 (7)             | 0.014                   | 0.044               |
-| SPHMO       | 6.22 (5)        | 4.78 (5)             | 0.004                   | 0.087               |
-| **EpiRIME** | 1.89 (2)        | 8.00 (8)             | 0.016                   | 0.038               |
+| Algorithm   | Test error rank | Number of probes rank | Training balanced error | Test balanced error |
+|-------------|-----------------|-----------------------|-------------------------|---------------------|
+| HRO-GWO     | 4.50 (4)        | 6.00 (6)              | 0.004                   | 0.073               |
+| RBNRO-DE    | 2.00 (2)        | 9.00 (9)              | 0.019                   | 0.037               |
+| GOG-MBSHO   | 7.44 (8)        | 3.56 (4)              | 0.003                   | 0.103               |
+| iBABC-CGO   | 6.50 (6)        | 2.50 (3)              | 0.004                   | 0.095               |
+| BHOA-CM     | 8.00 (9)        | **1.78 (1)**          | 0.002                   | 0.110               |
+| BPRGO       | 7.17 (7)        | 2.28 (2)              | 0.002                   | 0.102               |
+| AIEEFO      | 2.33 (3)        | 7.00 (7)              | 0.013                   | 0.044               |
+| SPHMO       | 5.39 (5)        | 4.89 (5)              | 0.004                   | 0.087               |
+| **EpiRIME** | **1.67 (1)**    | 8.00 (8)              | 0.017                   | 0.036               |
 
 <p align="center">
-  <img src="assets/gene_selection_tradeoff.png" width="820" alt="Number of selected genes and test error">
+  <img src="assets/gene_selection_tradeoff.png" width="820" alt="Number of selected probes and test error">
 </p>
-<p align="center"><sub><b>Mean number of selected genes and mean test balanced error</b> over 30 runs on each
+<p align="center"><sub><b>Mean number of selected probes and mean test balanced error</b> over 30 runs on each
 dataset. EpiRIME is the red filled circle; the dashed line is the test error of the classifier with all 2000
-genes.</sub></p>
+candidate probes.</sub></p>
 
-The algorithms that minimized the training fitness best selected one to three genes on most datasets and generalized
+The algorithms that minimized the training fitness best selected one to three probes on most datasets and generalized
 worse to the held-out patients: on small expression cohorts, the training fitness alone is not a reliable criterion
-for comparing gene selection algorithms.
+for comparing gene selection algorithms. The subsets selected in different runs were no more similar than random
+subsets of the same size for any algorithm, so they are used only to compare the search algorithms and are not
+interpreted biologically.
 
 ## Reproducing the experiments
 
@@ -222,8 +226,10 @@ holds `fitness[function][run]` (best objective value; the optimum is not subtrac
 
 ### Gene selection experiments
 
-Each dataset is a binary classification task, tumor against non-malignant tissue, restricted to the 2000 probes with
-the largest variance. A candidate solution `x` in `[0, 1]^2000` selects gene `j` when `x_j > 0.5`, and the fitness
+Each dataset is a binary classification task, tumor against non-malignant tissue. In every run, the candidates are the
+2000 probes with the largest variance over the training samples of that run's split (a label-free filter that never
+uses the test samples). A candidate solution `x` in `[0, 1]^2000` selects candidate probe `j` when `x_j > 0.5`, and
+the fitness
 to be minimized is
 
 ```
@@ -231,9 +237,9 @@ F(x) = 0.99 BE(S) + 0.01 |S| / 2000,
 ```
 
 where `BE(S)` is the leave-one-patient-out balanced error of a k-nearest-neighbor classifier (k = 3) on the training
-samples and `|S|` is the number of selected genes. In each run, the patients are split into 70% training and 30% test
+samples and `|S|` is the number of selected probes. In each run, the patients are split into 70% training and 30% test
 data, stratified by class, so that all samples of one patient fall on the same side. After the search, the selected
-genes are evaluated by the balanced error on the held-out test patients.
+probes are evaluated by the balanced error on the held-out test patients.
 
 Settings: budget 20,000 fitness evaluations, population size 100, `rho = 0.3`, 30 runs per dataset.
 
@@ -251,9 +257,9 @@ python run_gene_selection.py --datasets NPC-GSE53819 --runs 3            # a sho
 | `--jobs`     | 1            | number of worker processes                 |
 | `--out`      | none         | JSON file for the results                  |
 
-The script prints, for every dataset, the mean training fitness, number of selected genes, training balanced error,
-and test balanced error. The JSON file lists every run with these values and the probe identifiers of the selected
-genes. All 270 runs take about 60 CPU hours.
+The script prints, for every dataset, the mean training fitness, number of selected probes, training balanced error,
+and test balanced error. The JSON file lists every run with these values and the identifiers and gene symbols of the
+selected probes. All 270 runs take about 60 CPU hours.
 
 The problem can also be used directly:
 
@@ -263,7 +269,7 @@ from epirime.gene_selection import GeneSelection
 
 p = GeneSelection("NPC-GSE53819", run=0)          # dataset and run (the run fixes the data split)
 res = EpiRIME(pop_size=100, max_fes=20_000, seed=1).optimize(p.f, p.lb, p.ub, p.dim)
-m = p.mask(res.best_x)                            # boolean mask of the selected genes
+m = p.mask(res.best_x)                            # boolean mask of the selected probes
 print(m.sum(), p.train_error(m), p.test_error(res.best_x), p.probes[m])
 ```
 
@@ -283,7 +289,7 @@ the results in the last digits.
 The raw results of all experiments are in [`EpiRIME-results.zip`](EpiRIME-results.zip) in the root of this
 repository. For the benchmark experiments (twelve algorithms), the ablation analysis, the sensitivity analysis, and
 the gene selection experiments (nine algorithms), it contains the result of every run, the convergence records, the
-CPU times, and the selected genes; its README describes the file formats. All tables and figures of the paper and its
+CPU times, the memory use, the selected probes with their gene symbols, and the stability of the subsets; its README describes the file formats. All tables and figures of the paper and its
 supplementary material can be computed from these files.
 
 The result figures of the paper (Figures 3 to 9) and of its supplementary material (Figures S1 to S24) are drawn with
@@ -299,8 +305,8 @@ part of them). The list of figures is given at the top of [`scripts/plot_results
 ## Data
 
 The gene expression data are public series of the Gene Expression Omnibus (GEO). `data/geo/` holds the processed
-datasets: log2 expression values of the 2000 probes with the largest variance (a label-free filter), the class
-labels, the patient identifiers used for the patient-level split, the probe identifiers and gene symbols, and the GSM
+datasets: log2 expression values of the probes that are candidates in at least one of runs 0 to 29 (between 2420
+and 3061 probes per dataset; runs 0 to 29 are reproduced exactly), the class labels, the patient identifiers used for the patient-level split, the probe identifiers and gene symbols, and the GSM
 accessions of the samples.
 
 | Name            | Site                          | GEO series | Platform | Samples (tumor/normal) | Patients |
@@ -320,11 +326,11 @@ OSCC: oral squamous cell carcinoma. `data/geo/datasets.json` records how the pat
 series.
 
 To rebuild `data/geo/` from the original files, download the series matrix files (`<GSE>_series_matrix.txt.gz`) from
-GEO into a folder, optionally with the platform annotations (`gpl/<GPL>.annot.gz`, used only for the gene symbols),
-and run
+GEO into a folder, optionally with the platform annotations (`gpl/<GPL>.annot.gz`, used only for the gene symbols;
+for GPL5175, which has no GEO annotation file, the full platform table `gpl/GPL5175_table.txt`), and run
 
 ```bash
-python scripts/prepare_geo.py --raw path/to/folder
+python scripts/prepare_geo.py --raw path/to/folder          # add --all to keep every probe of the platform
 ```
 
 The benchmark data in `epirime/cec_data/` are the official data files of the CEC2017 and CEC2022 competitions.

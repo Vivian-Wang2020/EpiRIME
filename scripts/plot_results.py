@@ -8,14 +8,14 @@ Main text (Figures 3 to 9):
     fig_ablation         Figure 5  Friedman mean rank of the four versions in the ablation analysis
     fig_sensitivity      Figure 6  Friedman mean rank of EpiRIME for ten values of the nucleus-pool ratio rho
     fig_runtime          Figure 7  mean CPU time per run
-    fig_fs_tradeoff      Figure 8  mean number of selected genes and mean test balanced error
+    fig_fs_tradeoff      Figure 8  mean number of selected probes and mean test balanced error
     fig_fs_testbox       Figure 9  test balanced error of the best solution of each run
 Supplementary material (Figures S1 to S24), one figure per benchmark setting:
     figS_convergence_*   Figures S1-S4      figS_boxplot_*       Figures S5-S8
     figS_abl_convergence_*  Figures S9-S12  figS_abl_boxplot_*   Figures S13-S16
     figS_sens_convergence_* Figures S17-S20 figS_sens_boxplot_*  Figures S21-S24
 
-The dashed reference line of fig_fs_tradeoff (KNN classifier with all 2000 genes) is computed with
+The dashed reference line of fig_fs_tradeoff (KNN classifier with all 2000 candidate probes) is computed with
 epirime/gene_selection.py from the processed datasets in data/geo/.
 
 Requires matplotlib (besides NumPy). Text is set in Times New Roman when the font is installed.
@@ -416,7 +416,7 @@ def load_fs(folder):
     R = defaultdict(dict)
     with open(os.path.join(folder, "runs.csv"), newline="") as fh:
         for r in csv.DictReader(fh):
-            R[(r["algorithm"], r["dataset"])][int(r["run"])] = (int(r["n_genes"]), float(r["test_balanced_error"]))
+            R[(r["algorithm"], r["dataset"])][int(r["run"])] = (int(r["n_probes"]), float(r["test_balanced_error"]))
     return R
 
 
@@ -433,7 +433,7 @@ def fig_fs_tradeoff(R, out):
             c, main = FS_COL[a], a == "EpiRIME"
             ax.scatter(n, e, s=22 if main else 13, marker="o" if main else FS_MARK[i], facecolor=c if main else "none",
                        edgecolor=c, linewidth=0.7, zorder=3 if main else 2)
-        ref = np.mean([GeneSelection(d, r).test_error(np.ones(2000)) for r in range(30)])     # all 2000 genes
+        ref = np.mean([GeneSelection(d, r).test_error(np.ones(2000)) for r in range(30)])     # all 2000 candidate probes
         ax.axhline(ref, color="k", lw=0.6, ls=(0, (3, 2)), zorder=1)
         ax.set_xscale("log")
         ax.set_xlim(0.7, 2500)
@@ -442,12 +442,12 @@ def fig_fs_tradeoff(R, out):
         if k % 3 == 0:
             ax.set_ylabel("Mean test balanced error", fontsize=7, labelpad=1)
         if k >= 6:
-            ax.set_xlabel("Mean number of selected genes", fontsize=7, labelpad=1)
+            ax.set_xlabel("Mean number of selected probes", fontsize=7, labelpad=1)
     H = [plt.Line2D([], [], ls="", marker=FS_MARK[i], mfc="none", mec=FS_COL[a], mew=0.7, ms=3.8, label=a)
          for i, a in enumerate(FS_ALGS[:-1])]
     H.append(plt.Line2D([], [], ls="", marker="o", mfc=FS_COL["EpiRIME"], mec=FS_COL["EpiRIME"], mew=0.7,
                         ms=4.5, label="EpiRIME"))
-    H.append(plt.Line2D([], [], color="k", lw=0.6, ls=(0, (3, 2)), label="All 2000 genes"))
+    H.append(plt.Line2D([], [], color="k", lw=0.6, ls=(0, (3, 2)), label="All 2000 probes"))
     fig.legend(handles=H, loc="lower center", ncol=5, frameon=False, fontsize=6.6, bbox_to_anchor=(0.5, 0.0),
                handletextpad=0.2, columnspacing=0.9)
     fig.subplots_adjust(left=0.08, right=0.99, top=0.96, bottom=0.115, wspace=0.25, hspace=0.33)

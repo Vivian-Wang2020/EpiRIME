@@ -3,16 +3,24 @@
 Input (download from the Gene Expression Omnibus, https://www.ncbi.nlm.nih.gov/geo/):
     raw/<GSE>_series_matrix.txt.gz  for GSE12452, GSE53819, GSE59102, GSE143224, GSE107591, GSE30784, GSE25099,
                                     GSE37991, GSE13601
-    raw/gpl/<GPL>.annot.gz          optional platform annotation, used only for gene symbols
+    raw/gpl/<GPL>.annot.gz          optional GEO platform annotation, used only for gene symbols
+    raw/gpl/<GPL>_table.txt         for GPL5175, which has no GEO annotation file: the full platform table from GEO
+                                    (symbols are taken from its gene_assignment column)
 Output: data/geo/<NAME>.npz with
-    X (n, 2000) float32   log2 expression of the 2000 probes with the largest variance (label-free filter)
+    X (n, p) float32      log2 expression of the stored probes
     y (n,) int8           1 = tumor, 0 = non-malignant tissue
     groups (n,)           patient identifier; samples of one patient are never split between training and test
-    feat (2000,)          probe identifiers; sym (2000,) gene symbols (empty if no annotation)
+    feat (p,)             probe identifiers; sym (p,) gene symbols ("///" between several, empty if unannotated)
     samples (n,)          GSM accessions
 and data/geo/datasets.json with a summary of every dataset.
 
-    python scripts/prepare_geo.py --raw path/to/raw
+The candidate probes of a run are the 2000 probes with the largest variance over the training samples of its split;
+this filter is applied by epirime/gene_selection.py, not here. To keep the package small, only the probes that are
+candidates in at least one of runs 0 to 29 are stored by default (the same candidates, in the same order, as with all
+probes, so runs 0 to 29 are reproduced exactly). Use --all to store every probe of the platform, which is needed for
+runs with other indices.
+
+    python scripts/prepare_geo.py --raw path/to/raw [--all]
 """
 from __future__ import annotations
 
@@ -22,11 +30,17 @@ import json
 import re
 from pathlib import Path
 
+import sys
+
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from epirime.gene_selection import D_KEEP, DATASETS, grouped_stratified_split, split_seed  # noqa: E402
+
 OUT = ROOT / "data" / "geo"
-D_KEEP = 2000
+POOL_RUNS = 30          # store the probes that are candidates in runs 0 .. POOL_RUNS - 1 (unless --all)
+KEEP_ALL = False
 
 
 def read_series_matrix(raw, gse):
@@ -61,10 +75,33 @@ def char_field(meta, key):
     return out
 
 
+def table_symbols(f):
+    """Gene symbols from the gene_assignment column of a GEO platform table (Affymetrix exon/gene arrays):
+    entries separated by '///', fields by '//', the symbol is the second field."""
+    sym, header = {}, None
+    with open(f, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            if line[0] in "#!^":
+                continue
+            p = line.rstrip("\n").split("\t")
+            if header is None:
+                header = p
+                i_id, i_ga = header.index("ID"), header.index("gene_assignment")
+                continue
+            out = []
+            for e in (p[i_ga] if len(p) > i_ga else "").split("///"):
+                fld = [x.strip() for x in e.split("//")]
+                if len(fld) > 1 and fld[1] and fld[1] != "---" and fld[1] not in out:
+                    out.append(fld[1])
+            sym[p[i_id]] = "///".join(out)
+    return sym
+
+
 def annot_symbols(raw, gpl):
     f = raw / "gpl" / f"{gpl}.annot.gz"
     if not f.exists():
-        return {}
+        t = raw / "gpl" / f"{gpl}_table.txt"
+        return table_symbols(t) if t.exists() else {}
     sym, header = {}, None
     with gzip.open(f, "rt", errors="replace") as fh:
         for line in fh:
@@ -87,8 +124,9 @@ def finish(raw, name, gse, gpl, X, y, groups, probes, samples, info):
     if np.nanmax(X) > 100:                       # values on a linear scale -> log2(v + 1)
         X = np.log2(np.maximum(X, 0) + 1.0)
         info["log2_applied"] = True
-    top = np.sort(np.argsort(-X.var(axis=0), kind="stable")[:D_KEEP])
-    X, probes = X[:, top], probes[top]
+    n_platform = X.shape[1]
+    if not KEEP_ALL:
+        X, probes = candidate_pool(name, X, y, groups, probes)
     s = annot_symbols(raw, gpl)
     sym = np.array([s.get(p, "") for p in probes])
     OUT.mkdir(parents=True, exist_ok=True)
@@ -97,10 +135,22 @@ def finish(raw, name, gse, gpl, X, y, groups, probes, samples, info):
                         samples=np.asarray(samples).astype(str))
     y = np.asarray(y)
     info.update(gse=gse, gpl=gpl, n=int(len(y)), n_tumor=int(y.sum()), n_normal=int(len(y) - y.sum()),
-                n_patients=int(len(set(groups))), D=int(X.shape[1]),
+                n_patients=int(len(set(groups))), n_probes_platform=int(n_platform),
+                n_probes_stored=int(X.shape[1]),
                 value_range=[round(float(X.min()), 3), round(float(X.max()), 3)])
     print(name, json.dumps(info))
     return name, info
+
+
+def candidate_pool(name, X, y, groups, probes):
+    """Keep the probes that are among the D_KEEP probes of largest training variance in some run < POOL_RUNS."""
+    k = DATASETS.index(name)
+    keep = np.zeros(X.shape[1], dtype=bool)
+    X32 = X.astype(np.float32).astype(float)        # the stored precision, as read by gene_selection.py
+    for r in range(POOL_RUNS):
+        tr, _ = grouped_stratified_split(np.asarray(y), np.asarray(groups), split_seed(k, r))
+        keep[np.argsort(-X32[tr].var(axis=0), kind="stable")[:D_KEEP]] = True
+    return X[:, keep], probes[keep]
 
 
 def build(raw, name, gse, gpl, label_of, group_of, note):
@@ -164,7 +214,11 @@ SPECS = [
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw", default=str(ROOT / "raw"), help="folder with the series matrix files")
-    raw = Path(ap.parse_args().raw)
+    ap.add_argument("--all", action="store_true", help="store all probes instead of the candidates of runs 0-29")
+    a = ap.parse_args()
+    global KEEP_ALL
+    KEEP_ALL = a.all
+    raw = Path(a.raw)
     info = dict(build(raw, *s) for s in SPECS)
     (OUT / "datasets.json").write_text(json.dumps(info, indent=1))
 

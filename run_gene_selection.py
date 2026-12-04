@@ -3,7 +3,7 @@
 Settings of the paper: budget 20,000 fitness evaluations, population size 100, nucleus-pool ratio 0.3, 30 runs per
 dataset; run r on dataset number k (in the order of DATASETS) uses the data split seed 7,000,000 + 1000 k + r and
 the optimizer seed 8,000,000 + 1000 k + r. For every run, the script reports the training fitness, the number of
-selected genes, the training balanced error, and the balanced error on the held-out test patients.
+selected probes, the training balanced error, and the balanced error on the held-out test patients.
 
     python run_gene_selection.py --datasets NPC-GSE53819 --runs 3
     python run_gene_selection.py --runs 30 --jobs 8 --out gene_selection.json
@@ -26,9 +26,9 @@ def one_run(args):
     opt = EpiRIME(pop_size=100, max_fes=fes, seed=alg_seed(p.ds_idx, run), rho=rho)
     res = opt.optimize(p.f, p.lb, p.ub, p.dim)
     m = p.mask(res.best_x)
-    return dict(dataset=name, run=run, fitness=float(res.best_fit), n_genes=int(m.sum()),
+    return dict(dataset=name, run=run, fitness=float(res.best_fit), n_probes=int(m.sum()),
                 train_error=p.train_error(m), test_error=p.test_error(res.best_x),
-                selected=[str(x) for x in p.probes[m]])
+                selected=[str(x) for x in p.probes[m]], symbols=[str(x) for x in p.symbols[m]])
 
 
 def main():
@@ -46,7 +46,7 @@ def main():
     for d in a.datasets:
         rows = [r for r in out if r["dataset"] == d]
         mean = lambda k: np.mean([r[k] for r in rows])
-        print(f"{d:16s} fitness {mean('fitness'):.3e}  genes {mean('n_genes'):7.1f}  "
+        print(f"{d:16s} fitness {mean('fitness'):.3e}  probes {mean('n_probes'):7.1f}  "
               f"train BE {mean('train_error'):.3f}  test BE {mean('test_error'):.3f}")
     if a.out:
         with open(a.out, "w") as fh:
