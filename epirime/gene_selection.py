@@ -1,7 +1,10 @@
 """Wrapper gene selection on head and neck cancer expression data (tumor vs. non-malignant tissue).
 
-Data: data/geo/<NAME>.npz, built by scripts/prepare_geo.py, with the 2000 probes of largest variance per dataset.
-Encoding: x in [0, 1]^D with D = 2000; gene j is selected when x_j > 0.5.
+Data: data/geo/<NAME>.npz, built by scripts/prepare_geo.py. The features are microarray probes, not genes; `sym`
+holds the gene symbols of each probe ("///" separates several symbols, empty if the probe is unannotated).
+Candidate probes: in every run, the D = 2000 probes with the largest variance over the TRAINING samples of that run's
+split are kept (a label-free filter; the test samples are not used before test_error()).
+Encoding: x in [0, 1]^D with D = 2000; candidate probe j is selected when x_j > 0.5.
 Fitness (minimized): F(x) = 0.99 * BE(S) + 0.01 * |S| / D, where BE(S) is the balanced error of a k-nearest-neighbor
 classifier with k = 3 on the training samples, computed leave-one-patient-out: the neighbors of a sample never
 include the sample itself or other samples of the same patient. An empty subset receives F = 1.
@@ -19,6 +22,7 @@ DATA = Path(__file__).resolve().parents[1] / "data" / "geo"
 DATASETS = ["NPC-GSE12452", "NPC-GSE53819", "LSCC-GSE59102", "LSCC-GSE143224", "HNSCC-GSE107591",
             "OSCC-GSE30784", "OSCC-GSE25099", "OSCC-GSE37991", "OSCC-GSE13601"]
 K_NN = 3
+D_KEEP = 2000
 ALPHA = 0.99
 SPLIT_SEED0 = 7_000_000
 ALG_SEED0 = 8_000_000
@@ -62,8 +66,10 @@ class GeneSelection:
         self.ds_idx = DATASETS.index(name)
         d = np.load(Path(data_dir) / f"{name}.npz", allow_pickle=False)
         X, y, g = d["X"].astype(float), d["y"].astype(int), d["groups"]
-        self.probes, self.symbols = d["feat"], d["sym"]
         tr, te = grouped_stratified_split(y, g, split_seed(self.ds_idx, run))
+        top = np.sort(np.argsort(-X[tr].var(axis=0), kind="stable")[:D_KEEP])   # training-only variance filter
+        self.probes, self.symbols = d["feat"][top], d["sym"][top]
+        X = X[:, top]
         mu, sd = X[tr].mean(axis=0), X[tr].std(axis=0)
         sd[sd == 0] = 1.0
         Z = (X - mu) / sd
